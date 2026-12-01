@@ -31,6 +31,19 @@ public class OpenSearchProperties {
      */
     private int socketTimeout = 30000;
 
+    /**
+     * 客户端兼容层配置
+     */
+    private Compat compat = new Compat();
+
+    public Compat getCompat() {
+        return compat;
+    }
+
+    public void setCompat(Compat compat) {
+        this.compat = compat == null ? new Compat() : compat;
+    }
+
     public String[] getUris() {
         return uris;
     }
@@ -61,5 +74,38 @@ public class OpenSearchProperties {
 
     public void setSocketTimeout(int socketTimeout) {
         this.socketTimeout = socketTimeout;
+    }
+
+    /**
+     * 兼容层开关
+     */
+    public static class Compat {
+
+        /**
+         * 是否把网关返回的 OpenSearch 1.x 风格 _search 响应归一化为 3.x 结构。
+         * 默认 true。
+         */
+        private boolean normalizeSearchResponse = true;
+
+        /**
+         * 是否用 _search size=1 模拟 _count。默认 true。
+         */
+        private boolean emulateCount = true;
+
+        public boolean isNormalizeSearchResponse() {
+            return normalizeSearchResponse;
+        }
+
+        public void setNormalizeSearchResponse(boolean normalizeSearchResponse) {
+            this.normalizeSearchResponse = normalizeSearchResponse;
+        }
+
+        public boolean isEmulateCount() {
+            return emulateCount;
+        }
+
+        public void setEmulateCount(boolean emulateCount) {
+            this.emulateCount = emulateCount;
+        }
     }
 }

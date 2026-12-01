@@ -2,16 +2,28 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-Use the official OpenSearch Java client to query **Tengence Search** from a Spring Boot application. The starter creates and configures the client, so you only provide the service URL and API key.
+Use the official OpenSearch Java client with **Tengence Search** in a Spring Boot application. The starter configures the client, adapts the gateway response to the 3.x client, and emulates `_count`. You provide the service URL and an application API key.
+
+Version **1.1.0** supports read-only search:
+
+- `_search`
+- `_count` (emulated with `_search size=1`)
+
+`_msearch` is **not supported** in 1.1.0. See [Limits](#limits).
 
 ## What this starter does
 
-- Auto-configures an `OpenSearchClient` bean.
+- Auto-configures an `OpenSearchClient` bean using `opensearch-java` 3.8.0.
 - Uses `https://api.tengence.com/v1/search` as the default endpoint.
 - Adds the API key as `Authorization: Bearer <key>` on every request.
 - Applies the `/v1/search` path prefix expected by the Tengence gateway.
+- Normalizes `_search` responses returned in OpenSearch 1.x style:
+  - numeric `hits.total` becomes `{ "value": 96, "relation": "eq" }`
+  - missing `took` is filled with `0`
+  - missing `timed_out` is filled with `false`
+- Emulates `client.count()` with `POST /tengence/_search` and `"size": 1`.
 - Applies connection and socket timeouts.
-- Reads the standard Tengence properties from `application.yml`.
+- Does **not** add write, delete, or index-management APIs.
 
 ## Requirements
 
@@ -29,17 +41,17 @@ Maven:
 <dependency>
   <groupId>com.tengence</groupId>
   <artifactId>tengence-opensearch-spring-boot-starter</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.0.0'
+implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.0'
 ```
 
-The starter brings in `opensearch-java` 3.8.0 and its Apache HttpClient 5 transport.
+The starter brings in `opensearch-java` 3.8.0, Apache HttpClient 5, and a JSON-P implementation.
 
 ## Configure
 
@@ -52,6 +64,9 @@ tengence:
     api-key: ${TENGENCE_SEARCH_API_KEY}
     connection-timeout: 5000
     socket-timeout: 30000
+    compat:
+      normalize-search-response: true
+      emulate-count: true
 ```
 
 Set the key from the environment. Never commit it to a repository:
@@ -66,175 +81,121 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 | `tengence.opensearch.api-key` | required | Application API key. Sent as a Bearer token. |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP connect timeout in milliseconds. |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket/response timeout in milliseconds. |
+| `tengence.opensearch.compat.normalize-search-response` | `true` | Normalize `_search` responses for `opensearch-java` 3.x. |
+| `tengence.opensearch.compat.emulate-count` | `true` | Emulate `_count` with `_search size=1`. |
 
-The starter fails at startup when `uris` is empty or `api-key` is missing. This is intentional: a misconfigured client should not start silently.
+The starter fails at startup when `uris` is empty, `api-key` is missing, or `emulate-count` is enabled while `normalize-search-response` is disabled.
 
 ## First query
 
-Inject the auto-configured `OpenSearchClient` and send an OpenSearch DSL request. This example uses the client's official generic request API:
+Inject the auto-configured `OpenSearchClient` and use the normal typed search API:
 
 ```java
 package com.example.search;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tengence.opensearch.autoconfigure.OpenSearchProperties;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
-import org.opensearch.client.opensearch.generic.Body;
-import org.opensearch.client.opensearch.generic.Requests;
-import org.opensearch.client.opensearch.generic.Response;
-import org.springframework.http.MediaType;
+import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.SearchResponse;
 import org.springframework.stereotype.Service;
-
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
 
 @Service
 public class SearchService {
 
     private final OpenSearchClient client;
-    private final ObjectMapper objectMapper;
 
-    public SearchService(OpenSearchClient client, ObjectMapper objectMapper) {
+    public SearchService(OpenSearchClient client) {
         this.client = client;
-        this.objectMapper = objectMapper;
     }
 
-    public JsonNode search(String keyword) throws Exception {
-        Map<String, Object> body = Map.of(
-                "query", Map.of("match", Map.of("title.tokens", keyword)),
-                "from", 0,
-                "size", 10
-        );
+    public SearchResponse<JsonData> search(String keyword) throws Exception {
+        SearchRequest request = SearchRequest.of(search -> search
+                .index(OpenSearchProperties.DEFAULT_INDEX)
+                .query(query -> query.match(match -> match
+                        .field("title.tokens")
+                        .query(FieldValue.of(keyword))))
+                .from(0)
+                .size(10));
 
-        String requestJson = objectMapper.writeValueAsString(body);
-
-        var request = Requests.create(
-                "POST",
-                "/" + OpenSearchProperties.DEFAULT_INDEX + "/_search",
-                List.of(),
-                Map.of(),
-                Body.from(requestJson.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON_VALUE)
-        );
-
-        try (Response response = client.generic().execute(request)) {
-            String responseJson = response.getBody()
-                    .map(Body::bodyAsString)
-                    .orElse("{}");
-
-            if (response.getStatus() >= 400) {
-                throw new IllegalStateException(
-                        "Tengence Search returned HTTP " + response.getStatus() + ": " + responseJson);
-            }
-
-            return objectMapper.readTree(responseJson);
-        }
+        return client.search(request, JsonData.class);
     }
 }
 ```
 
-Expose it with any HTTP framework you already use:
+This is the same `client.search(request, Document.class)` call you would use against a standard OpenSearch cluster. The starter handles the gateway response shape before the client parses it.
+
+## Count
+
+`client.count()` is supported through a `_search size=1` request:
 
 ```java
-@RestController
-public class SearchController {
+import org.opensearch.client.opensearch.core.CountRequest;
+import org.opensearch.client.opensearch.core.CountResponse;
 
-    private final SearchService searchService;
+CountRequest request = CountRequest.of(count -> count
+        .index(OpenSearchProperties.DEFAULT_INDEX)
+        .query(query -> query.match(match -> match
+                .field("title.tokens")
+                .query(FieldValue.of(keyword)))));
 
-    public SearchController(SearchService searchService) {
-        this.searchService = searchService;
-    }
-
-    @GetMapping(value = "/search", produces = MediaType.APPLICATION_JSON_VALUE)
-    public JsonNode search(@RequestParam(defaultValue = "search") String keyword) throws Exception {
-        return searchService.search(keyword);
-    }
-}
+CountResponse response = client.count(request);
+long total = response.count();
 ```
 
-Run the application and query it:
+A count request must contain a `query`. A request without one throws:
 
-```bash
-curl 'http://localhost:8080/search?keyword=search'
+```text
+UnsupportedOperationException:
+Tengence Search does not support match_all count; please provide a query.
 ```
+
+The emulation sends one `_search` request with `"size": 1` and reads `hits.total`. It does not send `_count`.
 
 ## The index name is always `tengence`
 
-The gateway exposes one logical index named `tengence`, regardless of the actual index behind your application. The API key selects the application and its data.
-
-Use the starter constant:
+All requests use the logical index `tengence`:
 
 ```java
-OpenSearchProperties.DEFAULT_INDEX   // "tengence"
+.index(OpenSearchProperties.DEFAULT_INDEX)
 ```
 
-Do not replace it with your application ID, application name, or an internal OpenSearch index name. Those values are not valid path segments for this gateway.
+The API key determines which application's data is queried. Do not try to address a physical index name or another tenant index.
 
 ## Supported request shape
 
-Send a standard OpenSearch search body to:
+Supported:
 
-```text
-POST /v1/search/tengence/_search
-```
+- `query` with the standard OpenSearch DSL
+- `from` and `size`
+- `sort`
+- `_source`
+- `client.search(...)`
+- `client.count(...)`
 
-The starter already applies `/v1/search`, so your request endpoint is only:
+Not supported:
 
-```text
-/tengence/_search
-```
-
-Commonly used DSL features:
-
-```json
-{
-  "query": {
-    "bool": {
-      "must": [
-        { "match": { "title.tokens": "sofa" } },
-        { "match": { "description": "linen cover" } }
-      ]
-    }
-  },
-  "from": 0,
-  "size": 10,
-  "_source": ["title", "description", "language"],
-  "sort": ["_score"]
-}
-```
-
-Working examples verified against the production endpoint:
-
-| Feature | Request fragment | Result |
-| --- | --- | --- |
-| Full-text match | `{"query":{"match":{"title.tokens":"搜索"}}}` | Returns matching documents |
-| Multi-field bool | `{"query":{"bool":{"must":[...]}}}` | Returns combined matches |
-| Pagination | `"from":3,"size":3` | Returns the second page |
-| Field filtering | `"_source":["title","description"]` | Returns only selected fields |
-| Sort | `"sort":["_score"]` | Returns score-ordered results |
-
-Use the exact field names defined in your application's index configuration. For a product catalog this is often `title.tokens`, but the field list is controlled by the index mapping in Tengence Console.
+- index, update, delete, bulk, and index-management APIs
+- `_msearch`
+- `match_all` queries (the gateway returns HTTP 500)
+- the `q` URL parameter
+- count without `query`
 
 ## Response shape
 
+The starter presents a 3.x-compatible `SearchResponse`:
+
 ```json
 {
+  "took": 0,
+  "timed_out": false,
   "hits": {
-    "total": 96,
-    "hits": [
-      {
-        "_id": "302",
-        "_score": 0.651,
-        "_index": "tengence",
-        "_type": "_doc",
-        "_source": {
-          "title": "电商搜索+推荐一体化：从数据打通到协同优化",
-          "description": "本文系统介绍电商搜索与推荐一体化的业务价值……",
-          "language": "zh-hans"
-        }
-      }
-    ]
+    "total": {
+      "value": 96,
+      "relation": "eq"
+    },
+    "hits": []
   },
   "_shards": {
     "total": 16,
@@ -245,67 +206,51 @@ Use the exact field names defined in your application's index configuration. For
 }
 ```
 
-Read the documents from `hits.hits[]._source`. The available fields depend on the dataset and index mapping. `hits.total` is a number on the current Tengence gateway.
+Notes:
 
-## Why the example uses `client.generic()`
+- `took` is synthesized as `0`; it is not the gateway's real execution time.
+- `timed_out` is synthesized as `false`; the gateway does not return this field.
+- Numeric `hits.total` is converted to an object with `"relation": "eq"`.
+- Other gateway fields are passed through.
 
-`opensearch-java` 3.x expects `hits.total` to be an object:
+## Limits
 
-```json
-"total": { "value": 96, "relation": "eq" }
-```
+### `_msearch` is not supported
 
-The current Tengence gateway returns the OpenSearch 1.x form:
+The gateway does not expose `POST /tengence/_msearch`; it returns HTTP 404. Starter 1.1.0 does **not** emulate `_msearch` with multiple `_search` calls, because that would change the single-request, atomic semantics of `_msearch`.
 
-```json
-"total": 96
-```
+If you need multiple searches, call `client.search(...)` once per query and combine the results in your application.
 
-As a result, the typed call below fails during response deserialization:
+Native `_msearch` requires a gateway route and is outside this starter's scope.
 
-```java
-SearchResponse<JsonData> response = client.search(request, JsonData.class);
-```
+### `_count` is emulated
 
-Typical error:
+`_count` is not a native gateway route. Starter 1.1.0 converts it to `_search size=1` and reads `hits.total`. The `q` URL parameter is not supported by the gateway, so a count request must use a DSL `query`. Count-specific options such as `terminate_after` and `min_score` are not guaranteed to take effect.
 
-```text
-Unexpected JSON event 'VALUE_NUMBER' instead of '[START_OBJECT, KEY_NAME]'
-```
+### Read-only
 
-`OpenSearchClient.generic()` is the official low-level request API of the same client. It sends the same DSL through the same configured transport and returns the raw JSON body, so it works with both the current gateway and a future OpenSearch 2.x-compatible response. Use `generic()` until the gateway returns the standard `total` object.
+This starter is for search. It does not add write, delete, or index-management endpoints. Those operations are outside the Tengence Search API.
 
 ## Error handling
 
-| HTTP | Response code | Meaning | Action |
-| --- | --- | --- | --- |
-| `401` | `API_KEY_INVALID` | Missing, revoked, or wrong API key | Check the Bearer token and the application that owns it. |
-| `400` | `BAD_REQUEST` | Malformed JSON or unsupported DSL | Validate the request body and field names. |
-| `404` | `NOT_FOUND` | Wrong path or index name | Use `/tengence/_search` after the configured prefix. |
-| `500` | `RECALL_SEARCH_FAILED` | Query execution failed | Retry with backoff; log the request ID if available. |
-
-Always log the HTTP status and response body during integration. Do not log the API key.
+| Situation | Behavior |
+| --- | --- |
+| Missing or invalid API key | Gateway returns HTTP 401; `opensearch-java` throws `OpenSearchException`. |
+| `match_all` query | Gateway returns HTTP 500 `RECALL_SEARCH_FAILED`. |
+| Count without `query` | Throws `UnsupportedOperationException` before sending a request. |
+| `_msearch` | Gateway returns HTTP 404; `opensearch-java` throws `OpenSearchException`. |
 
 ## Production notes
 
-- Keep the API key on the server. Never expose it in browser code, mobile packages, public repositories, or client-side configuration.
-- Use one application key per environment when possible, and rotate the key in Tengence Console if it leaks.
-- The gateway is read-only for search. It does not support index creation, document writes, deletes, or cluster administration.
-- Advanced OpenSearch features are limited by the gateway and the application's index mapping. Test every DSL feature you depend on against your own application.
-- Timeouts are HTTP timeouts, not query deadlines. Keep `size` reasonable and paginate with `from`/`size`.
-- For high-volume traffic, add your own cache, circuit breaker, and observability around the client.
+- Keep the API key in a secret manager or environment variable. Do not put it in source control.
+- Use one API key per application so usage can be attributed correctly.
+- Treat `took = 0` as a compatibility value, not as a latency metric. Measure latency at your own HTTP client or gateway.
+- Prefer `client.search(...)` and `client.count(...)` in business code. `client.generic()` still works but bypasses typed response handling.
+- Do not depend on `_msearch` until a native gateway route is available.
 
 ## Runnable example
 
-See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a complete Spring Boot application:
-
-```bash
-git clone https://github.com/tengence-team/tengence-opensearch-example.git
-cd tengence-opensearch-example
-export TENGENCE_SEARCH_API_KEY="sk-..."
-mvn spring-boot:run
-curl 'http://localhost:8080/search?keyword=search'
-```
+See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a Spring Boot application with `/search` and `/count` endpoints.
 
 ## License
 

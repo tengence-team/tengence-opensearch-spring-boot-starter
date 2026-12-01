@@ -2,24 +2,36 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-用官方 OpenSearch Java 客户端，在 Spring Boot 项目里直接检索 **通智搜索（Tengence Search）**。Starter 负责创建并配置客户端，业务代码只需要提供搜索词和查询 DSL。
+在 Spring Boot 应用中使用官方 OpenSearch Java 客户端查询 **通智搜索（Tengence Search）**。Starter 负责创建和配置客户端、兼容网关响应，并模拟 `_count`。使用方只需要配置服务地址和应用 API Key。
+
+**1.1.0** 只支持只读检索：
+
+- `_search`
+- `_count`（用 `_search size=1` 模拟）
+
+`_msearch` 在 1.1.0 中**不支持**，详见[能力边界](#能力边界)。
 
 ## Starter 做了什么
 
-- 自动注册 `OpenSearchClient` Bean。
-- 默认连接 `https://api.tengence.com/v1/search`。
-- 为每个请求加上 `Authorization: Bearer <key>`。
-- 自动补上通智网关要求的 `/v1/search` 路径前缀。
-- 设置连接超时和读取超时。
-- 从 `application.yml` 读取统一配置。
+- 自动配置 `OpenSearchClient` Bean，底层使用 `opensearch-java` 3.8.0。
+- 默认地址为 `https://api.tengence.com/v1/search`。
+- 为每个请求添加 `Authorization: Bearer <key>`。
+- 自动补上网关要求的 `/v1/search` 路径前缀。
+- 把网关返回的 OpenSearch 1.x 风格 `_search` 响应归一化为 3.x 结构：
+  - 数字 `hits.total` 转为 `{ "value": 96, "relation": "eq" }`
+  - 缺失的 `took` 补为 `0`
+  - 缺失的 `timed_out` 补为 `false`
+- 用 `POST /tengence/_search` 且 `"size": 1` 模拟 `client.count()`。
+- 应用连接超时和 Socket 超时。
+- **不提供**写入、删除、索引管理接口。
 
 ## 环境要求
 
-- Java 17 及以上
+- Java 17 或更高版本
 - Spring Boot 3.x
-- 一个通智搜索应用及其 API Key
+- 已创建通智搜索应用并拿到 API Key
 
-在 **通智云控制台 → 通智搜索 → 应用** 中创建应用。API Key 与应用绑定，用哪个 Key 请求，就查哪个应用的数据。
+在 **通智控制台 → 通智搜索 → 应用** 中创建应用。API Key 按应用隔离：使用该 Key 的请求只能查询该应用的数据。
 
 ## 添加依赖
 
@@ -29,17 +41,17 @@ Maven：
 <dependency>
   <groupId>com.tengence</groupId>
   <artifactId>tengence-opensearch-spring-boot-starter</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.0.0'
+implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.0'
 ```
 
-Starter 会自动引入 `opensearch-java` 3.8.0 及其 Apache HttpClient 5 传输层。
+Starter 会引入 `opensearch-java` 3.8.0、Apache HttpClient 5 和 JSON-P 实现。
 
 ## 配置
 
@@ -52,9 +64,12 @@ tengence:
     api-key: ${TENGENCE_SEARCH_API_KEY}
     connection-timeout: 5000
     socket-timeout: 30000
+    compat:
+      normalize-search-response: true
+      emulate-count: true
 ```
 
-通过环境变量注入 Key，不要写进代码库：
+通过环境变量传入 Key，不要提交到代码仓库：
 
 ```bash
 export TENGENCE_SEARCH_API_KEY="sk-..."
@@ -62,179 +77,125 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索网关地址，多个地址时只使用第一个。 |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索网关地址，只使用第一个 URI。 |
 | `tengence.opensearch.api-key` | 必填 | 应用 API Key，以 Bearer Token 发送。 |
-| `tengence.opensearch.connection-timeout` | `5000` | TCP 建连超时，单位毫秒。 |
-| `tengence.opensearch.socket-timeout` | `30000` | Socket / 响应超时，单位毫秒。 |
+| `tengence.opensearch.connection-timeout` | `5000` | TCP 连接超时，毫秒。 |
+| `tengence.opensearch.socket-timeout` | `30000` | Socket / 响应超时，毫秒。 |
+| `tengence.opensearch.compat.normalize-search-response` | `true` | 是否归一化 `_search` 响应以适配 `opensearch-java` 3.x。 |
+| `tengence.opensearch.compat.emulate-count` | `true` | 是否用 `_search size=1` 模拟 `_count`。 |
 
-`uris` 为空或缺少 `api-key` 时，应用会在启动阶段直接失败。这是刻意设计，避免带着错误配置静默运行。
+以下情况启动失败：`uris` 为空、`api-key` 缺失，或开启 `emulate-count` 但关闭 `normalize-search-response`。
 
 ## 第一次查询
 
-注入 Starter 创建的 `OpenSearchClient`，提交 OpenSearch DSL。下面使用客户端官方的通用请求 API：
+注入自动配置的 `OpenSearchClient`，使用标准强类型搜索 API：
 
 ```java
 package com.example.search;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tengence.opensearch.autoconfigure.OpenSearchProperties;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
-import org.opensearch.client.opensearch.generic.Body;
-import org.opensearch.client.opensearch.generic.Requests;
-import org.opensearch.client.opensearch.generic.Response;
-import org.springframework.http.MediaType;
+import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.SearchResponse;
 import org.springframework.stereotype.Service;
-
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
 
 @Service
 public class SearchService {
 
     private final OpenSearchClient client;
-    private final ObjectMapper objectMapper;
 
-    public SearchService(OpenSearchClient client, ObjectMapper objectMapper) {
+    public SearchService(OpenSearchClient client) {
         this.client = client;
-        this.objectMapper = objectMapper;
     }
 
-    public JsonNode search(String keyword) throws Exception {
-        Map<String, Object> body = Map.of(
-                "query", Map.of("match", Map.of("title.tokens", keyword)),
-                "from", 0,
-                "size", 10
-        );
+    public SearchResponse<JsonData> search(String keyword) throws Exception {
+        SearchRequest request = SearchRequest.of(search -> search
+                .index(OpenSearchProperties.DEFAULT_INDEX)
+                .query(query -> query.match(match -> match
+                        .field("title.tokens")
+                        .query(FieldValue.of(keyword))))
+                .from(0)
+                .size(10));
 
-        String requestJson = objectMapper.writeValueAsString(body);
-
-        var request = Requests.create(
-                "POST",
-                "/" + OpenSearchProperties.DEFAULT_INDEX + "/_search",
-                List.of(),
-                Map.of(),
-                Body.from(requestJson.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON_VALUE)
-        );
-
-        try (Response response = client.generic().execute(request)) {
-            String responseJson = response.getBody()
-                    .map(Body::bodyAsString)
-                    .orElse("{}");
-
-            if (response.getStatus() >= 400) {
-                throw new IllegalStateException(
-                        "Tengence Search returned HTTP " + response.getStatus() + ": " + responseJson);
-            }
-
-            return objectMapper.readTree(responseJson);
-        }
+        return client.search(request, JsonData.class);
     }
 }
 ```
 
-用任意熟悉的 Web 框架暴露接口：
+这与访问标准 OpenSearch 集群时的 `client.search(request, Document.class)` 写法一致。网关响应结构由 Starter 在客户端解析前处理。
+
+## 数量统计
+
+`client.count()` 通过一次 `_search size=1` 请求实现：
 
 ```java
-@RestController
-public class SearchController {
+import org.opensearch.client.opensearch.core.CountRequest;
+import org.opensearch.client.opensearch.core.CountResponse;
 
-    private final SearchService searchService;
+CountRequest request = CountRequest.of(count -> count
+        .index(OpenSearchProperties.DEFAULT_INDEX)
+        .query(query -> query.match(match -> match
+                .field("title.tokens")
+                .query(FieldValue.of(keyword)))));
 
-    public SearchController(SearchService searchService) {
-        this.searchService = searchService;
-    }
-
-    @GetMapping(value = "/search", produces = MediaType.APPLICATION_JSON_VALUE)
-    public JsonNode search(@RequestParam(defaultValue = "search") String keyword) throws Exception {
-        return searchService.search(keyword);
-    }
-}
+CountResponse response = client.count(request);
+long total = response.count();
 ```
 
-启动后可以直接验证：
+count 请求必须带 `query`。不带的抛出：
 
-```bash
-curl 'http://localhost:8080/search?keyword=搜索'
+```text
+UnsupportedOperationException:
+Tengence Search does not support match_all count; please provide a query.
 ```
+
+模拟过程只发送一次 `_search` 请求，带 `"size": 1`，读取 `hits.total`，不会请求 `_count`。网关不支持 `q` URL 参数，因此 count 必须使用 DSL `query`。
 
 ## 索引名固定为 `tengence`
 
-不管应用背后实际使用哪个索引，网关对外只暴露一个逻辑索引：`tengence`。API Key 决定查哪个应用的数据。
-
-代码中使用 Starter 常量：
+所有请求都使用逻辑索引 `tengence`：
 
 ```java
-OpenSearchProperties.DEFAULT_INDEX   // "tengence"
+.index(OpenSearchProperties.DEFAULT_INDEX)
 ```
 
-不要换成应用 ID、应用名称或内部 OpenSearch 索引名。这些值不是该网关支持的路径参数。
+API Key 决定查询哪个应用的数据。不要尝试访问物理索引名或其他租户的索引。
 
 ## 请求格式
 
-把标准 OpenSearch 查询体发到：
+支持：
 
-```text
-POST /v1/search/tengence/_search
-```
+- 标准 OpenSearch DSL 的 `query`
+- `from` 与 `size`
+- `sort`
+- `_source`
+- `client.search(...)`
+- `client.count(...)`
 
-Starter 已经处理 `/v1/search` 前缀，因此代码里的 endpoint 只需要：
+不支持：
 
-```text
-/tengence/_search
-```
-
-常用 DSL：
-
-```json
-{
-  "query": {
-    "bool": {
-      "must": [
-        { "match": { "title.tokens": "sofa" } },
-        { "match": { "description": "linen cover" } }
-      ]
-    }
-  },
-  "from": 0,
-  "size": 10,
-  "_source": ["title", "description", "language"],
-  "sort": ["_score"]
-}
-```
-
-已在生产端点验证过的能力：
-
-| 能力 | 请求片段 | 结果 |
-| --- | --- | --- |
-| 全文匹配 | `{"query":{"match":{"title.tokens":"搜索"}}}` | 返回命中文档 |
-| 多字段组合 | `{"query":{"bool":{"must":[...]}}}` | 返回组合命中结果 |
-| 分页 | `"from":3,"size":3` | 返回第二页 |
-| 字段裁剪 | `"_source":["title","description"]` | 只返回指定字段 |
-| 排序 | `"sort":["_score"]` | 按评分排序 |
-
-字段名必须与控制台里的索引配置一致。商品目录常见的主召回字段是 `title.tokens`，但实际字段以你在通智控制台配置的索引映射为准。
+- 索引、更新、删除、bulk、索引管理接口
+- `_msearch`
+- `match_all` 查询，网关返回 HTTP 500
+- `q` URL 参数
+- 不带 `query` 的 count
 
 ## 响应结构
 
+Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
+
 ```json
 {
+  "took": 0,
+  "timed_out": false,
   "hits": {
-    "total": 96,
-    "hits": [
-      {
-        "_id": "302",
-        "_score": 0.651,
-        "_index": "tengence",
-        "_type": "_doc",
-        "_source": {
-          "title": "电商搜索+推荐一体化：从数据打通到协同优化",
-          "description": "本文系统介绍电商搜索与推荐一体化的业务价值……",
-          "language": "zh-hans"
-        }
-      }
-    ]
+    "total": {
+      "value": 96,
+      "relation": "eq"
+    },
+    "hits": []
   },
   "_shards": {
     "total": 16,
@@ -245,67 +206,51 @@ Starter 已经处理 `/v1/search` 前缀，因此代码里的 endpoint 只需要
 }
 ```
 
-业务文档从 `hits.hits[]._source` 读取。可用字段取决于数据集和索引映射。当前网关的 `hits.total` 是数字。
+说明：
 
-## 为什么示例使用 `client.generic()`
+- `took` 是补的 `0`，不是网关真实耗时。
+- `timed_out` 是补的 `false`，网关不返回该字段。
+- 数字形式的 `hits.total` 会补成对象，`relation` 为 `eq`。
+- 其他网关字段原样保留。
 
-`opensearch-java` 3.x 期望 `hits.total` 是对象：
+## 能力边界
 
-```json
-"total": { "value": 96, "relation": "eq" }
-```
+### `_msearch` 不支持
 
-当前通智网关返回的是 OpenSearch 1.x 形式：
+网关没有 `POST /tengence/_msearch` 路由，调用返回 HTTP 404。1.1.0 **不会**用多次 `_search` 模拟 `_msearch`，因为那样会改变 `_msearch` 单请求、原子操作的语义。
 
-```json
-"total": 96
-```
+需要批量搜索时，请在业务代码中逐次调用 `client.search(...)`，再自行合并结果。
 
-因此下面这种强类型调用会在反序列化阶段失败：
+原生 `_msearch` 需要网关新增路由，不在本 Starter 范围内。
 
-```java
-SearchResponse<JsonData> response = client.search(request, JsonData.class);
-```
+### `_count` 是模拟
 
-典型报错：
+`_count` 不是网关原生路由。1.1.0 会把它转换成 `_search size=1` 并读取 `hits.total`。`terminate_after`、`min_score` 等 count 专属参数不保证生效。
 
-```text
-Unexpected JSON event 'VALUE_NUMBER' instead of '[START_OBJECT, KEY_NAME]'
-```
+### 只读
 
-`OpenSearchClient.generic()` 是同一个客户端提供的官方底层请求 API。它通过同一套已配置的传输层发送 DSL，直接返回原始 JSON，因此既能兼容当前网关，也能兼容未来返回 OpenSearch 2.x 标准结构的网关。在网关升级前，推荐统一使用 `generic()`。
+本 Starter 只用于搜索，不提供写入、删除、索引管理接口。这些操作不属于通智搜索 API。
 
 ## 错误处理
 
-| HTTP | 响应码 | 含义 | 处理建议 |
-| --- | --- | --- | --- |
-| `401` | `API_KEY_INVALID` | Key 缺失、失效或不匹配 | 检查 Bearer Token 和 Key 所属应用。 |
-| `400` | `BAD_REQUEST` | JSON 格式错误或 DSL 不支持 | 校验请求体和字段名。 |
-| `404` | `NOT_FOUND` | 路径或索引名错误 | 配置前缀后使用 `/tengence/_search`。 |
-| `500` | `RECALL_SEARCH_FAILED` | 查询执行失败 | 退避重试，并记录请求信息。 |
-
-接入阶段务必记录 HTTP 状态和响应体，但不要记录 API Key。
+| 情况 | 行为 |
+| --- | --- |
+| API Key 缺失或无效 | 网关返回 HTTP 401，`opensearch-java` 抛出 `OpenSearchException`。 |
+| `match_all` 查询 | 网关返回 HTTP 500 `RECALL_SEARCH_FAILED`。 |
+| count 不带 `query` | 发送请求前抛出 `UnsupportedOperationException`。 |
+| `_msearch` | 网关返回 HTTP 404，`opensearch-java` 抛出 `OpenSearchException`。 |
 
 ## 生产注意事项
 
-- API Key 只能放在服务端，不要写进浏览器代码、移动端包、公开仓库或前端配置。
-- 不同环境尽量使用不同的应用 Key；发现泄露后立即在通智控制台轮换。
-- 网关只提供检索能力，不支持创建索引、写入文档、删除文档或集群管理操作。
-- 高级 OpenSearch 能力受网关能力和应用索引映射限制。依赖某项 DSL 前，先用自己的应用验证。
-- 这里的超时是 HTTP 超时，不是查询 deadline。控制 `size`，翻页使用 `from` / `size`。
-- 大流量场景请在客户端外增加缓存、熔断和可观测性。
+- API Key 放在密钥管理或环境变量中，不要进入代码仓库。
+- 每个应用使用独立 API Key，便于区分用量。
+- `took = 0` 只用于兼容，不是延迟指标。延迟请在自有 HTTP 客户端或网关侧统计。
+- 业务代码优先使用 `client.search(...)` 和 `client.count(...)`。`client.generic()` 仍可用，但不会经过强类型响应处理。
+- 在网关提供原生路由前，不要依赖 `_msearch`。
 
 ## 可运行示例
 
-完整 Spring Boot 示例见 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)：
-
-```bash
-git clone https://github.com/tengence-team/tengence-opensearch-example.git
-cd tengence-opensearch-example
-export TENGENCE_SEARCH_API_KEY="sk-..."
-mvn spring-boot:run
-curl 'http://localhost:8080/search?keyword=搜索'
-```
+参见 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)，其中提供 `/search` 和 `/count` 两个端点。
 
 ## 许可证
 

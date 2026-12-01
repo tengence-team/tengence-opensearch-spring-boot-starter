@@ -1,13 +1,11 @@
 package com.tengence.opensearch.autoconfigure;
 
+import com.tengence.opensearch.autoconfigure.compat.TengenceOpenSearchTransport;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
-import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
-import org.apache.hc.client5.http.impl.async.HttpAsyncClients;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
-import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.http.nio.ssl.TlsStrategy;
@@ -106,6 +104,13 @@ public class OpenSearchAutoConfiguration {
             });
 
             OpenSearchTransport transport = builder.build();
+            OpenSearchProperties.Compat compat = properties.getCompat();
+            transport = new TengenceOpenSearchTransport(
+                    transport,
+                    OpenSearchProperties.DEFAULT_INDEX,
+                    compat.isNormalizeSearchResponse(),
+                    compat.isEmulateCount()
+            );
             return new OpenSearchClient(transport);
 
         } catch (Exception e) {
@@ -122,6 +127,11 @@ public class OpenSearchAutoConfiguration {
         }
         if (properties.getApiKey() == null || properties.getApiKey().trim().isEmpty()) {
             throw new IllegalArgumentException("tengence.opensearch.api-key 不能为空");
+        }
+        OpenSearchProperties.Compat compat = properties.getCompat();
+        if (compat.isEmulateCount() && !compat.isNormalizeSearchResponse()) {
+            throw new IllegalArgumentException(
+                    "tengence.opensearch.compat.emulate-count 需要 normalize-search-response=true");
         }
     }
 }
