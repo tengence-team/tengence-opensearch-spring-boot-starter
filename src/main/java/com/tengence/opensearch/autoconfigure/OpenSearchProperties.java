@@ -88,7 +88,7 @@ public class OpenSearchProperties {
         private boolean normalizeSearchResponse = true;
 
         /**
-         * 是否用 _search size=1 模拟 _count。默认 true。
+         * 是否支持 _count。默认 true。
          */
         private boolean emulateCount = true;
 

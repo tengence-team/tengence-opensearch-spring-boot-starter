@@ -23,10 +23,10 @@ import java.util.concurrent.CompletableFuture;
  * <ul>
  *   <li>Normalizes {@code _search} responses: numeric {@code hits.total}, missing
  *       {@code took} and missing {@code timed_out}.</li>
- *   <li>Emulates {@code _count} with a {@code _search size=1} request.</li>
+ *   <li>Supports {@code _count}.</li>
  * </ul>
  *
- * <p>{@code _msearch} is deliberately not emulated. The gateway has no route for it,
+ * <p>{@code _msearch} is not supported. The gateway has no route for it,
  * and a client-side fan-out would change its single-request, atomic semantics.</p>
  */
 public final class TengenceOpenSearchTransport implements OpenSearchTransport {
