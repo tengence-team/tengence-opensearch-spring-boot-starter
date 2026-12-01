@@ -2,7 +2,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-Use the official OpenSearch Java client with **Tengence Search** in a Spring Boot application. The starter configures the client, adapts the gateway response to the 3.x client, and emulates `_count`. You provide the service URL and an application API key.
+Use the official OpenSearch Java client with **Tengence Search** in a Spring Boot application.
+
+If you use the official Elasticsearch Java client, see the [Tengence Elasticsearch Spring Boot Starter](https://github.com/tengence-team/tengence-elasticsearch-spring-boot-starter). Both starters share the same capability boundary and configuration conventions.
+
+The starter configures the client, adapts the gateway response to the 3.x client, and emulates `_count`. You provide the service URL and an application API key.
 
 Version **1.1.0** supports read-only search:
 
