@@ -16,7 +16,7 @@
 - 自动配置 `OpenSearchClient` Bean，底层使用 `opensearch-java` 3.8.0。
 - 默认地址为 `https://api.tengence.com/v1/search`。
 - 为每个请求添加 `Authorization: Bearer <key>`。
-- 自动补上网关要求的 `/v1/search` 路径前缀。
+- 使用配置地址中的完整 `/v1/search` 路径作为客户端 path prefix；Starter 不会自动补全。
 - 把网关返回的 OpenSearch 1.x 风格 `_search` 响应归一化为 3.x 结构：
   - 数字 `hits.total` 转为 `{ "value": 96, "relation": "eq" }`
   - 缺失的 `took` 补为 `0`
@@ -77,7 +77,7 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索网关地址，只使用第一个 URI。 |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索网关地址，只使用第一个 URI，且必须包含完整的 `/v1/search` 路径。 |
 | `tengence.opensearch.api-key` | 必填 | 应用 API Key，以 Bearer Token 发送。 |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP 连接超时，毫秒。 |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket / 响应超时，毫秒。 |

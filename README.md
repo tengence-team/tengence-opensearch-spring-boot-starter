@@ -16,7 +16,7 @@ Version **1.1.0** supports read-only search:
 - Auto-configures an `OpenSearchClient` bean using `opensearch-java` 3.8.0.
 - Uses `https://api.tengence.com/v1/search` as the default endpoint.
 - Adds the API key as `Authorization: Bearer <key>` on every request.
-- Applies the `/v1/search` path prefix expected by the Tengence gateway.
+- Uses the complete `/v1/search` path in the configured URL as the client path prefix. The starter does not append it.
 - Normalizes `_search` responses returned in OpenSearch 1.x style:
   - numeric `hits.total` becomes `{ "value": 96, "relation": "eq" }`
   - missing `took` is filled with `0`
@@ -77,7 +77,7 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | Property | Default | Description |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | Tengence Search gateway URL. The first URI is used. |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | Tengence Search gateway URL. The first URI is used, and it must include the complete `/v1/search` path. |
 | `tengence.opensearch.api-key` | required | Application API key. Sent as a Bearer token. |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP connect timeout in milliseconds. |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket/response timeout in milliseconds. |

@@ -16,7 +16,7 @@
 - 自動設定 `OpenSearchClient` Bean，底層使用 `opensearch-java` 3.8.0。
 - 預設位址為 `https://api.tengence.com/v1/search`。
 - 為每個請求加入 `Authorization: Bearer <key>`。
-- 自動補上閘道要求的 `/v1/search` 路徑前綴。
+- 使用設定位址中的完整 `/v1/search` 路徑作為用戶端 path prefix；Starter 不會自動補齊。
 - 將閘道回傳的 OpenSearch 1.x 風格 `_search` 回應正規化為 3.x 結構：
   - 數字 `hits.total` 轉為 `{ "value": 96, "relation": "eq" }`
   - 缺少的 `took` 補為 `0`
@@ -77,7 +77,7 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | 設定項 | 預設值 | 說明 |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜尋閘道位址，只使用第一個 URI。 |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜尋閘道位址，只使用第一個 URI，且必須包含完整的 `/v1/search` 路徑。 |
 | `tengence.opensearch.api-key` | 必填 | 應用程式 API Key，以 Bearer Token 傳送。 |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP 連線逾時，毫秒。 |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket / 回應逾時，毫秒。 |
