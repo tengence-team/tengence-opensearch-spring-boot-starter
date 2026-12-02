@@ -243,7 +243,9 @@ Starter 向業務程式碼回傳 3.x 相容的 `SearchResponse`：
 
 ## 可執行範例
 
-參見 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)，其中提供 `/search` 與 `/count` 兩個端點。
+完整範例見 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)，包含 **33 個 `/documents/` 下的介面**，涵蓋全文、詞項、複合、評分、分頁、高亮和聚合查詢。可先從 `/documents/count-all` 和 `/documents/search` 開始。
+
+控制器與服務實作見 [`DocumentSearchController.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchController.java) 與 [`DocumentSearchService.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchService.java)，業務程式碼只使用官方 OpenSearch import。
 
 ## 授權
 

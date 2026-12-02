@@ -243,7 +243,9 @@ This starter is for search. It does not add write, delete, or index-management e
 
 ## Runnable example
 
-See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a Spring Boot application with `/search` and `/count` endpoints.
+See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a complete Spring Boot application with **33 endpoints under `/documents/`**, covering full-text, term-level, compound, scoring, pagination, highlighting and aggregation queries. Start with `/documents/count-all` and `/documents/search`.
+
+The controller and service are in [`DocumentSearchController.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchController.java) and [`DocumentSearchService.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchService.java). The business code uses only official OpenSearch imports.
 
 ## License
 
