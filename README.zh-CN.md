@@ -8,12 +8,12 @@ Starter 负责创建和配置客户端、兼容网关响应，并支持 `_count`
 
 如果使用官方 Elasticsearch Java Client，请参阅 [通智 Elasticsearch Spring Boot Starter](https://github.com/tengence-team/tengence-elasticsearch-spring-boot-starter)。两套 Starter 的能力边界和配置口径一致。
 
-**1.1.0** 只支持只读检索：
+**1.1.1** 只支持只读检索：
 
 - `_search`
 - `_count`
 
-`_msearch` 在 1.1.0 中**不支持**，详见[能力边界](#能力边界)。
+`_msearch` 在 1.1.1 中**不支持**，详见[能力边界](#能力边界)。
 
 ## Starter 做了什么
 
@@ -45,14 +45,14 @@ Maven：
 <dependency>
   <groupId>com.tengence</groupId>
   <artifactId>tengence-opensearch-spring-boot-starter</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.0'
+implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.1'
 ```
 
 Starter 会引入 `opensearch-java` 3.8.0、Apache HttpClient 5 和 JSON-P 实现。
@@ -146,14 +146,7 @@ CountResponse response = client.count(request);
 long total = response.count();
 ```
 
-count 请求必须带 `query`。不带的抛出：
-
-```text
-UnsupportedOperationException:
-Tengence Search does not support match_all count; please provide a query.
-```
-
-Starter 返回匹配文档总数。网关不支持 `q` URL 参数，因此 count 必须使用 DSL `query`。
+count 请求可以带 `query`；省略时 Starter 自动发送 `match_all`，与原生 OpenSearch 的无条件计数一致。`q` URL 参数不支持。Starter 返回匹配文档总数。
 
 ## 索引名固定为 `tengence`
 
@@ -169,10 +162,11 @@ API Key 决定查询哪个应用的数据。不要尝试访问物理索引名或
 
 支持：
 
-- 标准 OpenSearch DSL 的 `query`
+- 标准 OpenSearch DSL 的 `query`，包括 `match_all`、`exists`、复合查询、script 和 function_score
 - `from` 与 `size`
 - `sort`
 - `_source`
+- 聚合与 `post_filter`；Starter 自动携带 `typed_keys=true`，保证官方客户端能解析带类型前缀的聚合键
 - `client.search(...)`
 - `client.count(...)`
 
@@ -180,9 +174,8 @@ API Key 决定查询哪个应用的数据。不要尝试访问物理索引名或
 
 - 索引、更新、删除、bulk、索引管理接口
 - `_msearch`
-- `match_all` 查询，网关返回 HTTP 500
 - `q` URL 参数
-- 不带 `query` 的 count
+- scroll/PIT 等其他高级检索能力
 
 ## 响应结构
 
@@ -219,7 +212,7 @@ Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
 
 ### `_msearch` 不支持
 
-网关没有 `POST /tengence/_msearch` 路由，调用返回 HTTP 404。1.1.0 **不支持** `_msearch`，因为网关没有该路由。
+网关没有 `POST /tengence/_msearch` 路由，调用返回 HTTP 404。1.1.1 **不支持** `_msearch`，因为网关没有该路由。
 
 需要批量搜索时，请在业务代码中逐次调用 `client.search(...)`，再自行合并结果。
 
@@ -227,7 +220,7 @@ Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
 
 ### `_count` 支持
 
-`client.count()` 返回匹配文档总数。`terminate_after`、`min_score` 等 count 专属参数不保证生效。
+`client.count()` 返回匹配文档总数。请求没有 DSL `query` 时，Starter 自动使用 `match_all`。`terminate_after`、`min_score` 等 count 专属参数不保证生效。
 
 ### 只读
 
@@ -238,8 +231,6 @@ Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
 | 情况 | 行为 |
 | --- | --- |
 | API Key 缺失或无效 | 网关返回 HTTP 401，`opensearch-java` 抛出 `OpenSearchException`。 |
-| `match_all` 查询 | 网关返回 HTTP 500 `RECALL_SEARCH_FAILED`。 |
-| count 不带 `query` | 发送请求前抛出 `UnsupportedOperationException`。 |
 | `_msearch` | 网关返回 HTTP 404，`opensearch-java` 抛出 `OpenSearchException`。 |
 
 ## 生产注意事项

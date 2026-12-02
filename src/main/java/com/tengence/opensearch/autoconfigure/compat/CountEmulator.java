@@ -15,9 +15,6 @@ import java.util.List;
  */
 public final class CountEmulator {
 
-    public static final String NO_QUERY_MESSAGE =
-            "Tengence Search does not support match_all count; please provide a query.";
-
     public static final String Q_NOT_SUPPORTED_MESSAGE =
             "Tengence Search does not support the [q] parameter for count; use a DSL query.";
 
@@ -30,11 +27,8 @@ public final class CountEmulator {
      * @throws UnsupportedOperationException when the count request has no query
      */
     public static SearchRequest toSearchRequest(CountRequest request, String defaultIndex) {
-        if (request.query() == null) {
-            if (request.q() != null) {
-                throw new UnsupportedOperationException(Q_NOT_SUPPORTED_MESSAGE);
-            }
-            throw new UnsupportedOperationException(NO_QUERY_MESSAGE);
+        if (request.q() != null) {
+            throw new UnsupportedOperationException(Q_NOT_SUPPORTED_MESSAGE);
         }
 
         List<String> indices = request.index().isEmpty()
@@ -43,7 +37,12 @@ public final class CountEmulator {
 
         return SearchRequest.of(search -> {
             search.index(indices);
-            search.query(request.query());
+            if (request.query() != null) {
+                search.query(request.query());
+            } else {
+                search.query(query -> query.matchAll(matchAll -> matchAll));
+            }
+            // The gateway ignores size=0, so size=1 is required.
             search.size(1);
             return search;
         });

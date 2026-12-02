@@ -8,12 +8,12 @@ Starter 負責建立與設定用戶端、相容閘道回應，並支援 `_count`
 
 如果使用官方 Elasticsearch Java Client，請參閱 [通智 Elasticsearch Spring Boot Starter](https://github.com/tengence-team/tengence-elasticsearch-spring-boot-starter)。兩套 Starter 的能力邊界與設定口徑一致。
 
-**1.1.0** 僅支援唯讀檢索：
+**1.1.1** 僅支援唯讀檢索：
 
 - `_search`
 - `_count`
 
-`_msearch` 在 1.1.0 中**不支援**，詳見[能力邊界](#能力邊界)。
+`_msearch` 在 1.1.1 中**不支援**，詳見[能力邊界](#能力邊界)。
 
 ## Starter 做了什麼
 
@@ -45,14 +45,14 @@ Maven：
 <dependency>
   <groupId>com.tengence</groupId>
   <artifactId>tengence-opensearch-spring-boot-starter</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.0'
+implementation 'com.tengence:tengence-opensearch-spring-boot-starter:1.1.1'
 ```
 
 Starter 會引入 `opensearch-java` 3.8.0、Apache HttpClient 5 與 JSON-P 實作。
@@ -146,14 +146,7 @@ CountResponse response = client.count(request);
 long total = response.count();
 ```
 
-count 請求必須帶 `query`。不帶的拋出：
-
-```text
-UnsupportedOperationException:
-Tengence Search does not support match_all count; please provide a query.
-```
-
-Starter 回傳符合文件總數。閘道不支援 `q` URL 參數，因此 count 必須使用 DSL `query`。
+count 請求可以帶 `query`；省略時 Starter 自動送出 `match_all`，與原生 OpenSearch 的無條件計數一致。`q` URL 參數不支援。Starter 回傳符合文件總數。
 
 ## 索引名稱固定為 `tengence`
 
@@ -169,10 +162,11 @@ API Key 決定查詢哪個應用程式的資料。不要嘗試存取實體索引
 
 支援：
 
-- 標準 OpenSearch DSL 的 `query`
+- 標準 OpenSearch DSL 的 `query`，包括 `match_all`、`exists`、複合查詢、script 與 function_score
 - `from` 與 `size`
 - `sort`
 - `_source`
+- 聚合與 `post_filter`；Starter 自動攜帶 `typed_keys=true`，確保官方用戶端能解析帶類型前綴的聚合鍵
 - `client.search(...)`
 - `client.count(...)`
 
@@ -180,9 +174,8 @@ API Key 決定查詢哪個應用程式的資料。不要嘗試存取實體索引
 
 - 索引、更新、刪除、bulk、索引管理介面
 - `_msearch`
-- `match_all` 查詢，閘道回傳 HTTP 500
 - `q` URL 參數
-- 不帶 `query` 的 count
+- scroll/PIT 等其他進階檢索能力
 
 ## 回應結構
 
@@ -219,7 +212,7 @@ Starter 向業務程式碼回傳 3.x 相容的 `SearchResponse`：
 
 ### `_msearch` 不支援
 
-閘道沒有 `POST /tengence/_msearch` 路由，呼叫回傳 HTTP 404。1.1.0 **不支援** `_msearch`，因為閘道沒有該路由。
+閘道沒有 `POST /tengence/_msearch` 路由，呼叫回傳 HTTP 404。1.1.1 **不支援** `_msearch`，因為閘道沒有該路由。
 
 需要批次搜尋時，請在業務程式碼中逐次呼叫 `client.search(...)`，再自行合併結果。
 
@@ -227,7 +220,7 @@ Starter 向業務程式碼回傳 3.x 相容的 `SearchResponse`：
 
 ### `_count` 支援
 
-`client.count()` 回傳符合文件總數。`terminate_after`、`min_score` 等 count 專屬參數不保證生效。
+`client.count()` 回傳符合文件總數。請求沒有 DSL `query` 時，Starter 自動使用 `match_all`。`terminate_after`、`min_score` 等 count 專屬參數不保證生效。
 
 ### 唯讀
 
@@ -238,8 +231,6 @@ Starter 向業務程式碼回傳 3.x 相容的 `SearchResponse`：
 | 情況 | 行為 |
 | --- | --- |
 | API Key 缺少或無效 | 閘道回傳 HTTP 401，`opensearch-java` 拋出 `OpenSearchException`。 |
-| `match_all` 查詢 | 閘道回傳 HTTP 500 `RECALL_SEARCH_FAILED`。 |
-| count 不帶 `query` | 送出請求前拋出 `UnsupportedOperationException`。 |
 | `_msearch` | 閘道回傳 HTTP 404，`opensearch-java` 拋出 `OpenSearchException`。 |
 
 ## 生產注意事項

@@ -14,6 +14,8 @@ import org.opensearch.client.transport.TransportOptions;
 import org.opensearch.client.transport.endpoints.DelegatingJsonEndpoint;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
@@ -115,9 +117,22 @@ public final class TengenceOpenSearchTransport implements OpenSearchTransport {
 
         return new DelegatingJsonEndpoint<>(jsonEndpoint) {
             @Override
+            public Map<String, String> queryParameters(RequestT request) {
+                Map<String, String> parameters = new HashMap<>(jsonEndpoint.queryParameters(request));
+                parameters.put("typed_keys", "true");
+                return parameters;
+            }
+
+            @Override
             public JsonpDeserializer<ResponseT> responseDeserializer() {
                 JsonpDeserializer<ResponseT> original = jsonEndpoint.responseDeserializer();
                 return original == null ? null : new CompatibleJsonpDeserializer<>(original);
+            }
+
+            @Override
+            public JsonpDeserializer<ErrorT> errorDeserializer(int status) {
+                JsonpDeserializer<ErrorT> original = jsonEndpoint.errorDeserializer(status);
+                return original == null ? null : new ErrorResponseCompatibility.Deserializer<>(original, status);
             }
         };
     }

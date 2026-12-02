@@ -53,13 +53,13 @@ class CountEmulatorTest {
     }
 
     @Test
-    void rejectsCountWithoutQuery() {
+    void usesMatchAllWhenCountHasNoQuery() {
         CountRequest request = CountRequest.of(count -> count.index("tengence"));
 
-        UnsupportedOperationException exception = assertThrows(
-                UnsupportedOperationException.class,
-                () -> CountEmulator.toSearchRequest(request, "tengence"));
+        SearchRequest search = CountEmulator.toSearchRequest(request, "tengence");
 
-        assertEquals(CountEmulator.NO_QUERY_MESSAGE, exception.getMessage());
+        assertEquals(List.of("tengence"), search.index());
+        assertTrue(search.query().isMatchAll());
+        assertEquals(1, search.size());
     }
 }
