@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Transport decorator that adapts the Tengence Search gateway to opensearch-java 3.x.
+ * Transport decorator that adapts Tengence Search responses to opensearch-java 3.x.
  *
  * <ul>
  *   <li>Normalizes {@code _search} responses: numeric {@code hits.total}, missing
@@ -28,7 +28,7 @@ import java.util.concurrent.CompletableFuture;
  *   <li>Supports {@code _count}.</li>
  * </ul>
  *
- * <p>{@code _msearch} is not supported. The gateway has no route for it,
+ * <p>{@code _msearch} is not supported. It is not supported,
  * and a client-side fan-out would change its single-request, atomic semantics.</p>
  */
 public final class TengenceOpenSearchTransport implements OpenSearchTransport {
@@ -54,6 +54,7 @@ public final class TengenceOpenSearchTransport implements OpenSearchTransport {
             Endpoint<RequestT, ResponseT, ErrorT> endpoint,
             TransportOptions options) throws IOException {
 
+        QueryParameterSupport.rejectQ(endpoint.queryParameters(request));
         if (emulateCount && request instanceof CountRequest countRequest) {
             return cast(performCount(countRequest, options));
         }
@@ -66,6 +67,7 @@ public final class TengenceOpenSearchTransport implements OpenSearchTransport {
             Endpoint<RequestT, ResponseT, ErrorT> endpoint,
             TransportOptions options) {
 
+        QueryParameterSupport.rejectQ(endpoint.queryParameters(request));
         if (emulateCount && request instanceof CountRequest countRequest) {
             SearchRequest searchRequest = CountEmulator.toSearchRequest(countRequest, defaultIndex);
             CompletableFuture<SearchResponse<JsonData>> future = performRequestAsync(

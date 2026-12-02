@@ -6,7 +6,7 @@ Use the official OpenSearch Java client with **Tengence Search** in a Spring Boo
 
 If you use the official Elasticsearch Java client, see the [Tengence Elasticsearch Spring Boot Starter](https://github.com/tengence-team/tengence-elasticsearch-spring-boot-starter). Both starters share the same capability boundary and configuration conventions.
 
-The starter configures the client, adapts the gateway response to the 3.x client, and supports `_count`. You provide the service URL and an application API key.
+The starter configures the client, adapts the service response to the 3.x client, and supports `_count`. You provide the service URL and an application API key.
 
 Version **1.1.1** supports read-only search:
 
@@ -80,7 +80,7 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | Property | Default | Description |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | Tengence Search gateway URL. The first URI is used, and it must include the complete `/v1/search` path. |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | Tengence Search service URL. The first URI is used, and it must include the complete `/v1/search` path. |
 | `tengence.opensearch.api-key` | required | Application API key. Sent as a Bearer token. |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP connect timeout in milliseconds. |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket/response timeout in milliseconds. |
@@ -126,7 +126,7 @@ public class SearchService {
 }
 ```
 
-This is the same `client.search(request, Document.class)` call you would use against a standard OpenSearch cluster. The starter handles the gateway response shape before the client parses it.
+This is the same `client.search(request, Document.class)` call you would use against a standard OpenSearch cluster. The starter handles the service response shape before the client parses it.
 
 ## Count
 
@@ -174,7 +174,7 @@ Not supported:
 
 - index, update, delete, bulk, and index-management APIs
 - `_msearch`
-- the `q` URL parameter
+- the `q` URL parameter (throws `IllegalArgumentException` before sending)
 - scroll/PIT and other advanced search features
 
 ## Response shape
@@ -203,20 +203,20 @@ The starter presents a 3.x-compatible `SearchResponse`:
 
 Notes:
 
-- `took` is synthesized as `0`; it is not the gateway's real execution time.
-- `timed_out` is synthesized as `false`; the gateway does not return this field.
+- `took` is synthesized as `0`; it is not the real execution time.
+- `timed_out` is synthesized as `false`; the response does not include this field.
 - Numeric `hits.total` is converted to an object with `"relation": "eq"`.
-- Other gateway fields are passed through.
+- Other response fields are passed through.
 
 ## Limits
 
 ### `_msearch` is not supported
 
-The gateway does not expose `POST /tengence/_msearch`; it returns HTTP 404. Starter 1.1.1 does **not** provide `_msearch` because the gateway has no route for it.
+Starter 1.1.1 does **not** provide `_msearch`.
 
 If you need multiple searches, call `client.search(...)` once per query and combine the results in your application.
 
-Native `_msearch` requires a gateway route and is outside this starter's scope.
+Native `_msearch` is outside this starter's scope.
 
 ### `_count` support
 
@@ -230,20 +230,20 @@ This starter is for search. It does not add write, delete, or index-management e
 
 | Situation | Behavior |
 | --- | --- |
-| Missing or invalid API key | Gateway returns HTTP 401; `opensearch-java` throws `OpenSearchException`. |
-| `_msearch` | Gateway returns HTTP 404; `opensearch-java` throws `OpenSearchException`. |
+| Missing or invalid API key | Service returns HTTP 401; `opensearch-java` throws `OpenSearchException`. |
+| `_msearch` | Service returns HTTP 404; `opensearch-java` throws `OpenSearchException`. |
 
 ## Production notes
 
 - Keep the API key in a secret manager or environment variable. Do not put it in source control.
 - Use one API key per application so usage can be attributed correctly.
-- Treat `took = 0` as a compatibility value, not as a latency metric. Measure latency at your own HTTP client or gateway.
+- Treat `took = 0` as a compatibility value, not as a latency metric. Measure latency in your client or server.
 - Prefer `client.search(...)` and `client.count(...)` in business code. `client.generic()` still works but bypasses typed response handling.
-- Do not depend on `_msearch` until a native gateway route is available.
+- Do not depend on `_msearch`; it is not supported by this starter.
 
 ## Runnable example
 
-See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a complete Spring Boot application with **33 endpoints under `/documents/`**, covering full-text, term-level, compound, scoring, pagination, highlighting and aggregation queries. Start with `/documents/count-all` and `/documents/search`.
+See [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example) for a complete Spring Boot application with **33 endpoints under `/demo/documents/`**, covering full-text, term-level, compound, scoring, pagination, highlighting and aggregation queries. These are demo application routes, not Elasticsearch/OpenSearch native APIs. Start with `/demo/documents/count-all` and `/demo/documents/search`.
 
 The controller and service are in [`DocumentSearchController.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchController.java) and [`DocumentSearchService.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchService.java). The business code uses only official OpenSearch imports.
 

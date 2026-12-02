@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ErrorResponseCompatibilityTest {
 
     @Test
-    void convertsGatewayErrorToOpenSearchShape() {
+    void convertsServiceErrorToOpenSearchShape() {
         JsonObject body = json("""
                 { "code": "API_KEY_INVALID", "message": "Invalid API key, please check and retry", "data": null }
                 """);

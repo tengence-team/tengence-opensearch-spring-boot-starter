@@ -45,11 +45,11 @@ class CountEmulatorTest {
     void rejectsQueryStringParameter() {
         CountRequest request = CountRequest.of(count -> count.q("title.tokens:search"));
 
-        UnsupportedOperationException exception = assertThrows(
-                UnsupportedOperationException.class,
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
                 () -> CountEmulator.toSearchRequest(request, "tengence"));
 
-        assertEquals(CountEmulator.Q_NOT_SUPPORTED_MESSAGE, exception.getMessage());
+        assertEquals(QueryParameterSupport.Q_NOT_SUPPORTED_MESSAGE, exception.getMessage());
     }
 
     @Test

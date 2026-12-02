@@ -10,13 +10,10 @@ import org.opensearch.client.opensearch.core.SearchResponse;
 import java.util.List;
 
 /**
- * Converts a count request into a search request, because the Tengence gateway
- * does not expose a native {@code _count} route.
+ * Converts a count request into a search request, because a native
+ * {@code _count} route is not available.
  */
 public final class CountEmulator {
-
-    public static final String Q_NOT_SUPPORTED_MESSAGE =
-            "Tengence Search does not support the [q] parameter for count; use a DSL query.";
 
     private CountEmulator() {
     }
@@ -28,7 +25,7 @@ public final class CountEmulator {
      */
     public static SearchRequest toSearchRequest(CountRequest request, String defaultIndex) {
         if (request.q() != null) {
-            throw new UnsupportedOperationException(Q_NOT_SUPPORTED_MESSAGE);
+            throw new IllegalArgumentException(QueryParameterSupport.Q_NOT_SUPPORTED_MESSAGE);
         }
 
         List<String> indices = request.index().isEmpty()
@@ -42,14 +39,14 @@ public final class CountEmulator {
             } else {
                 search.query(query -> query.matchAll(matchAll -> matchAll));
             }
-            // The gateway ignores size=0, so size=1 is required.
+            // size=0 is ignored, so size=1 is required.
             search.size(1);
             return search;
         });
     }
 
     /**
-     * Builds a count response from the search response returned by the gateway.
+     * Builds a count response from the search response.
      */
     public static CountResponse toCountResponse(SearchResponse<JsonData> response) {
         long count = response.hits().total().value();

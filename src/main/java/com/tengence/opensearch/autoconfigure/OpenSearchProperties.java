@@ -82,7 +82,7 @@ public class OpenSearchProperties {
     public static class Compat {
 
         /**
-         * 是否把网关返回的 OpenSearch 1.x 风格 _search 响应归一化为 3.x 结构。
+         * 是否把 OpenSearch 1.x 风格 _search 响应归一化为 3.x 结构。
          * 默认 true。
          */
         private boolean normalizeSearchResponse = true;

@@ -10,7 +10,7 @@ import java.io.StringReader;
 import java.util.EnumSet;
 
 /**
- * Converts the gateway's {@code {code, message, data}} error body into the
+ * Converts a {@code {code, message, data}} error body into the
  * OpenSearch {@code {error, status}} shape, so the official client can surface
  * a typed {@code OpenSearchException} instead of a decode failure.
  */

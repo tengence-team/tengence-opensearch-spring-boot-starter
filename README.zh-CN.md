@@ -4,7 +4,7 @@
 
 在 Spring Boot 应用中使用官方 OpenSearch Java 客户端查询 **通智搜索（Tengence Search）**。
 
-Starter 负责创建和配置客户端、兼容网关响应，并支持 `_count`。使用方只需要配置服务地址和应用 API Key。
+Starter 负责创建和配置客户端、兼容服务响应，并支持 `_count`。使用方只需要配置服务地址和应用 API Key。
 
 如果使用官方 Elasticsearch Java Client，请参阅 [通智 Elasticsearch Spring Boot Starter](https://github.com/tengence-team/tengence-elasticsearch-spring-boot-starter)。两套 Starter 的能力边界和配置口径一致。
 
@@ -21,7 +21,7 @@ Starter 负责创建和配置客户端、兼容网关响应，并支持 `_count`
 - 默认地址为 `https://api.tengence.com/v1/search`。
 - 为每个请求添加 `Authorization: Bearer <key>`。
 - 使用配置地址中的完整 `/v1/search` 路径作为客户端 path prefix；Starter 不会自动补全。
-- 把网关返回的 OpenSearch 1.x 风格 `_search` 响应归一化为 3.x 结构：
+- 把服务返回的 OpenSearch 1.x 风格 `_search` 响应归一化为 3.x 结构：
   - 数字 `hits.total` 转为 `{ "value": 96, "relation": "eq" }`
   - 缺失的 `took` 补为 `0`
   - 缺失的 `timed_out` 补为 `false`
@@ -80,7 +80,7 @@ export TENGENCE_SEARCH_API_KEY="sk-..."
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索网关地址，只使用第一个 URI，且必须包含完整的 `/v1/search` 路径。 |
+| `tengence.opensearch.uris` | `https://api.tengence.com/v1/search` | 通智搜索服务地址，只使用第一个 URI，且必须包含完整的 `/v1/search` 路径。 |
 | `tengence.opensearch.api-key` | 必填 | 应用 API Key，以 Bearer Token 发送。 |
 | `tengence.opensearch.connection-timeout` | `5000` | TCP 连接超时，毫秒。 |
 | `tengence.opensearch.socket-timeout` | `30000` | Socket / 响应超时，毫秒。 |
@@ -126,7 +126,7 @@ public class SearchService {
 }
 ```
 
-这与访问标准 OpenSearch 集群时的 `client.search(request, Document.class)` 写法一致。网关响应结构由 Starter 在客户端解析前处理。
+这与访问标准 OpenSearch 集群时的 `client.search(request, Document.class)` 写法一致。服务响应结构由 Starter 在客户端解析前处理。
 
 ## 数量统计
 
@@ -174,7 +174,7 @@ API Key 决定查询哪个应用的数据。不要尝试访问物理索引名或
 
 - 索引、更新、删除、bulk、索引管理接口
 - `_msearch`
-- `q` URL 参数
+- `q` URL 参数（发送前抛出 `IllegalArgumentException`）
 - scroll/PIT 等其他高级检索能力
 
 ## 响应结构
@@ -203,20 +203,20 @@ Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
 
 说明：
 
-- `took` 是补的 `0`，不是网关真实耗时。
-- `timed_out` 是补的 `false`，网关不返回该字段。
+- `took` 是补的 `0`，不是服务真实耗时。
+- `timed_out` 是补的 `false`，服务不返回该字段。
 - 数字形式的 `hits.total` 会补成对象，`relation` 为 `eq`。
-- 其他网关字段原样保留。
+- 其他服务字段原样保留。
 
 ## 能力边界
 
 ### `_msearch` 不支持
 
-网关没有 `POST /tengence/_msearch` 路由，调用返回 HTTP 404。1.1.1 **不支持** `_msearch`，因为网关没有该路由。
+1.1.1 **不支持** `_msearch`。
 
 需要批量搜索时，请在业务代码中逐次调用 `client.search(...)`，再自行合并结果。
 
-原生 `_msearch` 需要网关新增路由，不在本 Starter 范围内。
+原生 `_msearch` 不在本 Starter 范围内。
 
 ### `_count` 支持
 
@@ -230,20 +230,20 @@ Starter 向业务代码返回 3.x 兼容的 `SearchResponse`：
 
 | 情况 | 行为 |
 | --- | --- |
-| API Key 缺失或无效 | 网关返回 HTTP 401，`opensearch-java` 抛出 `OpenSearchException`。 |
-| `_msearch` | 网关返回 HTTP 404，`opensearch-java` 抛出 `OpenSearchException`。 |
+| API Key 缺失或无效 | 服务返回 HTTP 401，`opensearch-java` 抛出 `OpenSearchException`。 |
+| `_msearch` | 服务返回 HTTP 404，`opensearch-java` 抛出 `OpenSearchException`。 |
 
 ## 生产注意事项
 
 - API Key 放在密钥管理或环境变量中，不要进入代码仓库。
 - 每个应用使用独立 API Key，便于区分用量。
-- `took = 0` 只用于兼容，不是延迟指标。延迟请在自有 HTTP 客户端或网关侧统计。
+- `took = 0` 只用于兼容，不是延迟指标。延迟请在自有 HTTP 客户端或服务侧统计。
 - 业务代码优先使用 `client.search(...)` 和 `client.count(...)`。`client.generic()` 仍可用，但不会经过强类型响应处理。
-- 在网关提供原生路由前，不要依赖 `_msearch`。
+- 不要依赖 `_msearch`，本 Starter 不支持。
 
 ## 可运行示例
 
-完整示例见 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)，包含 **33 个 `/documents/` 下的接口**，覆盖全文、词项、复合、打分、分页、高亮和聚合查询。可先从 `/documents/count-all` 和 `/documents/search` 开始。
+完整示例见 [tengence-opensearch-example](https://github.com/tengence-team/tengence-opensearch-example)，包含 **33 个 `/demo/documents/` 下的接口**，覆盖全文、词项、复合、打分、分页、高亮和聚合查询。这些是示例应用的路由，不是 Elasticsearch/OpenSearch 原生接口。可先从 `/demo/documents/count-all` 和 `/demo/documents/search` 开始。
 
 控制器和服务实现见 [`DocumentSearchController.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchController.java) 与 [`DocumentSearchService.java`](https://github.com/tengence-team/tengence-opensearch-example/blob/main/src/main/java/com/tengence/example/document/DocumentSearchService.java)，业务代码只使用官方 OpenSearch import。
 
